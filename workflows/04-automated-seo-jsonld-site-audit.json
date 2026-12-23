@@ -1,0 +1,244 @@
+{
+  "name": "Automated weekly SEO meta and JSON-LD audit with alerts using Apify SEO Meta JSON-LD Audit",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated SEO meta and JSON-LD site audit\n\nAudits a list of pages on a schedule: title and meta description length, canonical, H1, Open Graph, Twitter cards and JSON-LD structured data. Flags missing or broken items and builds one summary alert you can send to Slack, email or Google Sheets.\n\n### 1-minute setup\n1. In Apify, open Settings, then API & Integrations, and copy your Personal API token.\n2. In n8n, create a **Header Auth** credential named \"Apify API token (Header Auth)\". Set **Name** = Authorization and **Value** = Bearer followed by a space and your token.\n3. Open the node **Run SEO Meta JSON-LD Audit on Apify** and pick that credential.\n4. Edit the inputs in **Set inputs**, then click **Execute workflow**.\n\nApify Actor: https://apify.com/tidybytetools/seo-meta-jsonld-audit\nAll free tools: https://tidybytetools.com/tools/\n\nActor input keys used: urls, urlsText, maxConcurrency, perHostDelaySecs, timeoutSecs\n\nYour token is never stored in this workflow. It lives only in the n8n credential.",
+        "height": 640,
+        "width": 540,
+        "color": 4
+      },
+      "id": "9b0e4fd1-9e93-55fb-a76a-4039e4e51a55",
+      "name": "Setup notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Outputs\n\n**SEO audit summary alert**: one item with pagesChecked, pagesWithIssues, totalIssues, pagesMissingJsonLd, pagesMissingDescription and a ready-to-send alertText.\n\n**Issue rows for Sheets**: one row per issue (url, code, issue, fix).\n\nTip: connect Slack, Gmail or Telegram after the summary node to deliver the alert.",
+        "height": 360,
+        "width": 460,
+        "color": 5
+      },
+      "id": "139c5075-42f5-5952-83ef-c3368c47ea12",
+      "name": "Output notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "1bc9d5dc-f14b-545f-884b-447331bbba00",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "c55b4ed2-50ce-5a34-a204-eaf1dda7cbd2",
+      "name": "Every Monday at 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Pages to audit every run. Edit this list.\nconst PAGES = ['https://tidybytetools.com/', 'https://www.example.com'];\nreturn [{ json: { urls: PAGES, maxConcurrency: 5, perHostDelaySecs: 0.5, timeoutSecs: 20 } }];\n"
+      },
+      "id": "4e90adfe-86ba-5fef-878c-7d8128d8988d",
+      "name": "Set inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/tidybytetools~seo-meta-jsonld-audit/run-sync-get-dataset-items?timeout=300&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ urls: $json.urls, maxConcurrency: $json.maxConcurrency, perHostDelaySecs: $json.perHostDelaySecs, timeoutSecs: $json.timeoutSecs }) }}",
+        "options": {
+          "timeout": 310000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "1b82774e-e6f3-58b0-8308-b44621f91ebf",
+      "name": "Run SEO Meta JSON-LD Audit on Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify API token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Dataset item: { url, finalUrl, statusCode, title, metaDescription, canonical, h1Count, jsonLdTypes, jsonLdParseErrors, issues: [{code, issue, fix}], issueCount, error }\nconst out = [];\nfor (const item of $input.all()) {\n  const p = item.json || {};\n  if (p.type === 'error' || p.tbtSoftfail) {\n    out.push({ json: { url: p.url || '', statusCode: null, issueCount: 1, hasIssues: true, missingJsonLd: false,\n      missingDescription: false, jsonLdTypes: '', issues: [{ code: p.error_code || 'ERROR', issue: p.root_cause || 'Audit error', fix: '' }],\n      error: p.root_cause || p.error || 'Audit error' } });\n    continue;\n  }\n  const issues = Array.isArray(p.issues) ? p.issues : [];\n  const types = Array.isArray(p.jsonLdTypes) ? p.jsonLdTypes : [];\n  out.push({ json: {\n    url: p.url || '',\n    finalUrl: p.finalUrl || '',\n    statusCode: p.statusCode ?? null,\n    title: p.title || '',\n    titleLength: p.titleLength ?? null,\n    metaDescription: p.metaDescription || '',\n    canonical: p.canonical || '',\n    h1Count: p.h1Count ?? null,\n    jsonLdTypes: types.join(', '),\n    jsonLdParseErrors: Array.isArray(p.jsonLdParseErrors) ? p.jsonLdParseErrors.length : 0,\n    missingJsonLd: types.length === 0,\n    missingDescription: !p.metaDescription,\n    issueCount: p.issueCount ?? issues.length,\n    hasIssues: (p.issueCount ?? issues.length) > 0 || Boolean(p.error),\n    issues: issues.map(i => ({ code: i.code || '', issue: i.issue || '', fix: i.fix || '' })),\n    error: p.error || null\n  } });\n}\nreturn out;\n"
+      },
+      "id": "49e60ea4-1b0a-5f1d-8e29-86d9c65b82f0",
+      "name": "Flag missing meta and JSON-LD issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const pages = $input.all().map(i => i.json);\nconst withIssues = pages.filter(p => p.hasIssues);\nconst totalIssues = pages.reduce((n, p) => n + (Number(p.issueCount) || 0), 0);\nconst missingJsonLd = pages.filter(p => p.missingJsonLd).map(p => p.url);\nconst missingDescription = pages.filter(p => p.missingDescription).map(p => p.url);\nconst worst = [...withIssues].sort((a, b) => (b.issueCount || 0) - (a.issueCount || 0)).slice(0, 10);\nconst lines = [];\nlines.push('SEO audit: ' + pages.length + ' pages checked, ' + withIssues.length + ' with issues, ' + totalIssues + ' issues in total.');\nif (missingJsonLd.length) lines.push('No JSON-LD structured data on ' + missingJsonLd.length + ' page(s): ' + missingJsonLd.join(', '));\nif (missingDescription.length) lines.push('No meta description on ' + missingDescription.length + ' page(s): ' + missingDescription.join(', '));\nfor (const p of worst) {\n  const top = (p.issues || []).slice(0, 3).map(i => i.issue).join(' | ');\n  lines.push('- ' + p.url + ' (' + p.issueCount + ' issues): ' + top);\n}\nif (!withIssues.length) lines.push('No SEO issues found.');\nreturn [{ json: {\n  pagesChecked: pages.length,\n  pagesWithIssues: withIssues.length,\n  totalIssues,\n  pagesMissingJsonLd: missingJsonLd.length,\n  pagesMissingDescription: missingDescription.length,\n  alertText: lines.join('\\n'),\n  pages: pages.map(p => ({ url: p.url, issueCount: p.issueCount, missingJsonLd: p.missingJsonLd }))\n} }];\n"
+      },
+      "id": "b4a6d2b4-0972-5d20-a107-1605148da3b7",
+      "name": "Build summary alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = [];\nfor (const item of $input.all()) {\n  const p = item.json || {};\n  for (const i of (p.issues || [])) {\n    rows.push({ json: { url: p.url, statusCode: p.statusCode, code: i.code, issue: i.issue, fix: i.fix } });\n  }\n}\nif (!rows.length) rows.push({ json: { url: '', statusCode: '', code: 'none', issue: 'No SEO issues found.', fix: '' } });\nreturn rows;\n"
+      },
+      "id": "e27b618c-e04e-578e-a848-ed2a801254cd",
+      "name": "Issue rows for Sheets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday at 08:00": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set inputs": {
+      "main": [
+        [
+          {
+            "node": "Run SEO Meta JSON-LD Audit on Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run SEO Meta JSON-LD Audit on Apify": {
+      "main": [
+        [
+          {
+            "node": "Flag missing meta and JSON-LD issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag missing meta and JSON-LD issues": {
+      "main": [
+        [
+          {
+            "node": "Build summary alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Issue rows for Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "n8n"
+    },
+    {
+      "name": "apify"
+    },
+    {
+      "name": "seo"
+    },
+    {
+      "name": "json-ld"
+    }
+  ]
+}

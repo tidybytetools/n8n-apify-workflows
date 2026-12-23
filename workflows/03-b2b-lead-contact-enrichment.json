@@ -1,0 +1,294 @@
+{
+  "name": "Enrich B2B leads with website emails and social links using Apify Website Contact Finder",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## B2B lead contact enrichment\n\nTakes a list of company domains, visits each home, contact, about and team page, and returns public emails, phone numbers and social profiles, cleaned into one CRM-ready row per company for HubSpot, Google Sheets or Airtable.\n\n### 1-minute setup\n1. In Apify, open Settings, then API & Integrations, and copy your Personal API token.\n2. In n8n, create a **Header Auth** credential named \"Apify API token (Header Auth)\". Set **Name** = Authorization and **Value** = Bearer followed by a space and your token.\n3. Open the node **Run Website Contact Finder on Apify** and pick that credential.\n4. Edit the inputs in **Set inputs**, then click **Execute workflow**.\n\nApify Actor: https://apify.com/tidybytetools/website-contact-finder\nFree browser tool (no signup): https://tidybytetools.com/tools/website-contact-finder/\nAll free tools: https://tidybytetools.com/tools/\n\nActor input keys used: startUrls, urlsText, maxPagesPerSite\n\nYour token is never stored in this workflow. It lives only in the n8n credential.",
+        "height": 640,
+        "width": 540,
+        "color": 4
+      },
+      "id": "c3fccc8c-16a0-568d-bf73-cbf5abd0c91a",
+      "name": "Setup notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Output\n\n**Leads ready for CRM**: one row per company with domain, company title, primaryEmail, allEmails, phones, linkedin, x, facebook, instagram, youtube, github, emailCount and hasEmail.\n\n**Only companies with an email found** keeps the rows where at least one public email address was found.\n\nTip: POST {\"domains\": [\"example.com\", \"https://another.com\"]} to the webhook.",
+        "height": 360,
+        "width": 460,
+        "color": 5
+      },
+      "id": "9ebe2f04-088d-5dce-96d3-2185a15444f1",
+      "name": "Output notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "65aefd29-1078-527b-a928-197ee6e518c2",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "b2b-lead-contact-enrichment",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "a826e064-a78c-59fb-9d7d-c9c09a9523ae",
+      "name": "Webhook (POST JSON)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        320
+      ],
+      "webhookId": "153b6e46-849a-513b-bf14-567ccfa93059"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Default sample domains. Replace them, or POST {\"domains\": [\"example.com\", \"another.com\"]} to the webhook.\nconst DEFAULT_DOMAINS = ['https://apify.com', 'https://www.python.org'];\nconst out = [];\nfor (const item of $input.all()) {\n  const src = item.json || {};\n  const body = (src.body && typeof src.body === 'object') ? src.body : {};\n  let list = body.domains || body.startUrls || body.urls || src.domains || [];\n  if (typeof list === 'string') list = list.split(/[\\s,;]+/);\n  if (!Array.isArray(list)) list = [list];\n  list = list.map(u => (typeof u === 'string' ? u.trim() : (u && u.url) || '')).filter(Boolean);\n  if (!list.length) list = DEFAULT_DOMAINS;\n  const maxPages = Number(body.maxPagesPerSite || src.maxPagesPerSite || 5);\n  out.push({ json: { startUrls: list, maxPagesPerSite: Math.min(20, Math.max(1, maxPages)) } });\n}\nreturn out;\n"
+      },
+      "id": "5fca5661-1cf8-5096-a2d3-e5b0471cbdcb",
+      "name": "Set inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/tidybytetools~website-contact-finder/run-sync-get-dataset-items?timeout=300&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ startUrls: $json.startUrls, maxPagesPerSite: $json.maxPagesPerSite }) }}",
+        "options": {
+          "timeout": 310000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "e02953ab-b499-5aa0-a8fe-5865f1f3b898",
+      "name": "Run Website Contact Finder on Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify API token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Dataset item: { url, finalUrl, domain, title, emails, phones, socials, linkedin, pagesVisited, pageErrors, ok }\nconst EMAIL_RE = /^[A-Z0-9._%+'-]+@[A-Z0-9.'-]+\\.[A-Z]{2,}$/i;\nconst JUNK = /(example\\.(com|org)|sentry|wixpress|\\.(png|jpg|jpeg|gif|svg|webp)$|yourname|domain\\.com$)/i;\nconst first = (socials, key) => (socials && Array.isArray(socials[key]) && socials[key].length) ? socials[key][0] : '';\nconst out = [];\nfor (const item of $input.all()) {\n  const s = item.json || {};\n  const emails = [...new Set((Array.isArray(s.emails) ? s.emails : [])\n    .map(e => String(e).trim().toLowerCase().replace(/^mailto:/, ''))\n    .filter(e => EMAIL_RE.test(e) && !JUNK.test(e)))];\n  const phones = [...new Set((Array.isArray(s.phones) ? s.phones : []).map(p => String(p).trim()).filter(Boolean))];\n  const socials = (s.socials && typeof s.socials === 'object') ? s.socials : {};\n  out.push({ json: {\n    domain: s.domain || '',\n    companyTitle: s.title || '',\n    website: s.finalUrl || s.url || '',\n    primaryEmail: emails[0] || '',\n    allEmails: emails.join(', '),\n    emailCount: emails.length,\n    hasEmail: emails.length > 0,\n    phones: phones.join(', '),\n    linkedin: s.linkedin || first(socials, 'linkedin'),\n    x: first(socials, 'x') || first(socials, 'twitter'),\n    facebook: first(socials, 'facebook'),\n    instagram: first(socials, 'instagram'),\n    youtube: first(socials, 'youtube'),\n    github: first(socials, 'github'),\n    pagesChecked: Array.isArray(s.pagesVisited) ? s.pagesVisited.length : 0,\n    siteOk: s.ok !== false,\n    note: s.ok === false ? ('Site could not be read: ' + ((s.pageErrors || [])[0] || 'unknown error')) : ''\n  } });\n}\nreturn out;\n"
+      },
+      "id": "a2710310-719d-5021-8671-0b14e3372eaf",
+      "name": "Clean and flatten contacts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9b2cb829-f5b1-56ad-b488-2dd1d3a224cf",
+      "name": "Leads ready for CRM",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9d8c7b77-7ccc-54be-bade-5b7b4eaed43e",
+              "leftValue": "={{ $json.hasEmail }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b80a81e6-53b2-5c38-97b6-3f636a66b4a5",
+      "name": "Has an email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        340
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "4a3bc7cf-6a86-5bfc-a944-30e977391adb",
+      "name": "Only companies with an email found",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        800,
+        260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d5af14f1-b0a7-5d79-bae3-3b02ab503222",
+      "name": "Companies without an email",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        800,
+        440
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (POST JSON)": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set inputs": {
+      "main": [
+        [
+          {
+            "node": "Run Website Contact Finder on Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Website Contact Finder on Apify": {
+      "main": [
+        [
+          {
+            "node": "Clean and flatten contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean and flatten contacts": {
+      "main": [
+        [
+          {
+            "node": "Leads ready for CRM",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Has an email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has an email?": {
+      "main": [
+        [
+          {
+            "node": "Only companies with an email found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Companies without an email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "n8n"
+    },
+    {
+      "name": "apify"
+    },
+    {
+      "name": "leads"
+    },
+    {
+      "name": "crm"
+    }
+  ]
+}

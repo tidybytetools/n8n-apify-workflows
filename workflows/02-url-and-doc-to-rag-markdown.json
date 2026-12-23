@@ -1,0 +1,235 @@
+{
+  "name": "Turn URLs, PDFs and Word files into RAG-ready Markdown chunks with Apify Doc to Markdown",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## URL, PDF and Word to RAG-ready Markdown\n\nTurns web pages, PDF files and Word (.docx) files into clean Markdown, split into heading-aware chunks with page numbers, shaped for Pinecone, Qdrant, Supabase Vector Store or PGVector.\n\n### 1-minute setup\n1. In Apify, open Settings, then API & Integrations, and copy your Personal API token.\n2. In n8n, create a **Header Auth** credential named \"Apify API token (Header Auth)\". Set **Name** = Authorization and **Value** = Bearer followed by a space and your token.\n3. Open the node **Run Doc to Markdown on Apify** and pick that credential.\n4. Edit the inputs in **Set inputs**, then click **Execute workflow**.\n\nApify Actor: https://apify.com/tidybytetools/doc-to-markdown\nFree browser tool (no signup): https://tidybytetools.com/tools/doc2md/\nAll free tools: https://tidybytetools.com/tools/\n\nActor input keys used: fileUrls, chunks, outputMode, chunkSize, chunkOverlap, tables, keepHeaders, ocr, keepPageMenus, maxPagesPerPdf\n\nYour token is never stored in this workflow. It lives only in the n8n credential.",
+        "height": 660,
+        "width": 540,
+        "color": 4
+      },
+      "id": "de10ecb6-af51-57f1-a0b7-4d29317190c0",
+      "name": "Setup notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Outputs\n\n**RAG chunks ready for vector store**: one item per chunk with pageContent (LangChain style), text, and metadata (source, title, headingPath, pageStart, pageEnd, approxTokens). Connect an embeddings node and your vector store.\n\n**Full Markdown documents**: one item per file with the complete Markdown.\n\nTip: POST {\"urls\": [\"https://example.com/page\", \"https://example.com/file.docx\"]} to the webhook.",
+        "height": 380,
+        "width": 480,
+        "color": 5
+      },
+      "id": "ac76a599-3847-5f74-84fd-e95e38d84644",
+      "name": "Output notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1240,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "41d9e424-c289-5da4-94ea-e30c9b469fbb",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "url-and-doc-to-rag-markdown",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "5556f7af-d950-5f30-aa0c-5fb87d578f22",
+      "name": "Webhook (POST JSON)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        320
+      ],
+      "webhookId": "929feb40-f82c-583c-8f5a-1be710ed2648"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Default sample PDF. Replace it, or POST {\"url\": \"https://...\"} or {\"urls\": [\"https://...\", \"https://...\"]} to the webhook.\nconst DEFAULT_URL = 'https://www.w3.org/WAI/WCAG21/working-examples/pdf-table/table.pdf';\nconst out = [];\nfor (const item of $input.all()) {\n  const src = item.json || {};\n  const body = (src.body && typeof src.body === 'object') ? src.body : {};\n  let urls = body.urls || body.fileUrls || src.urls || [];\n  if (!Array.isArray(urls)) urls = [urls];\n  urls = urls.map(u => (typeof u === 'string' ? u : (u && u.url) || '')).filter(Boolean);\n  const single = body.url || src.url;\n  if (single) urls.push(String(single));\n  if (!urls.length) urls = [DEFAULT_URL];\n  out.push({ json: {\n    fileUrls: urls.map(u => ({ url: u })),\n    chunks: true,\n    outputMode: 'documents',\n    chunkSize: Number(body.chunkSize || 1500),\n    chunkOverlap: Number(body.chunkOverlap || 200),\n    tables: 'auto',\n    keepHeaders: false,\n    ocr: 'auto',\n    keepPageMenus: false,\n    maxPagesPerPdf: 300\n  } });\n}\nreturn out;\n"
+      },
+      "id": "214cec47-725a-50a3-bfed-d0399971c0dd",
+      "name": "Set inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/tidybytetools~doc-to-markdown/run-sync-get-dataset-items?timeout=300&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ fileUrls: $json.fileUrls, chunks: $json.chunks, outputMode: $json.outputMode, chunkSize: $json.chunkSize, chunkOverlap: $json.chunkOverlap, tables: $json.tables, keepHeaders: $json.keepHeaders, ocr: $json.ocr, keepPageMenus: $json.keepPageMenus, maxPagesPerPdf: $json.maxPagesPerPdf }) }}",
+        "options": {
+          "timeout": 310000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "3637a54d-7a45-5f5a-9290-8a8ffe8f29ff",
+      "name": "Run Doc to Markdown on Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify API token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Each dataset item is one document with a chunks array.\nconst clean = (s) => String(s || '').replace(/\\r\\n/g, '\\n').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();\nconst out = [];\nfor (const item of $input.all()) {\n  const d = item.json || {};\n  const chunks = Array.isArray(d.chunks) ? d.chunks : [];\n  if (!chunks.length && d.markdown) {\n    const text = clean(d.markdown);\n    if (text) out.push({ json: { id: (d.fileName || d.sourceUrl || 'doc') + '#1', text, pageContent: text,\n      metadata: { source: d.sourceUrl || '', fileName: d.fileName || '', title: d.title || '', chunk: 1, of: 1,\n        pageStart: 1, pageEnd: d.pagesRead || d.pageCount || null, headingPath: '', approxTokens: Math.ceil(text.length / 4) } } });\n    continue;\n  }\n  for (const c of chunks) {\n    const text = clean(c.text);\n    if (!text) continue;\n    const hp = Array.isArray(c.heading_path) ? c.heading_path.join(' > ') : String(c.heading_path || '');\n    out.push({ json: {\n      id: c.id || ((d.fileName || 'doc') + '#' + c.chunk),\n      text,\n      pageContent: text,\n      metadata: {\n        source: c.source || d.sourceUrl || '',\n        fileName: d.fileName || '',\n        title: d.title || '',\n        docType: d.type || '',\n        chunk: c.chunk ?? null,\n        of: c.of ?? null,\n        pageStart: c.page_start ?? c.page ?? null,\n        pageEnd: c.page_end ?? c.page ?? null,\n        headingPath: hp,\n        chars: c.chars ?? text.length,\n        approxTokens: c.approx_tokens ?? Math.ceil(text.length / 4)\n      }\n    } });\n  }\n}\nif (!out.length) out.push({ json: { id: '', text: '', pageContent: '', metadata: {}, note: 'No text chunks were produced.' } });\nreturn out;\n"
+      },
+      "id": "2e1b7088-3ec2-5d09-b90f-4a681124682e",
+      "name": "Split and clean Markdown chunks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7ef869e0-a01e-545c-9753-4ef48e33fc13",
+      "name": "RAG chunks ready for vector store",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const d = item.json || {};\n  out.push({ json: { sourceUrl: d.sourceUrl || '', fileName: d.fileName || '', title: d.title || '',\n    docType: d.type || '', pageCount: d.pageCount ?? null, tables: d.tables ?? null, headings: d.headings ?? null,\n    characters: d.characters ?? null, chunkCount: d.chunkCount ?? null,\n    markdown: String(d.markdown || ''), error: d.error || null } });\n}\nreturn out;\n"
+      },
+      "id": "bea1a392-2599-5395-b6eb-514ec22ba7b1",
+      "name": "Full Markdown documents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (POST JSON)": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set inputs": {
+      "main": [
+        [
+          {
+            "node": "Run Doc to Markdown on Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Doc to Markdown on Apify": {
+      "main": [
+        [
+          {
+            "node": "Split and clean Markdown chunks",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Full Markdown documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split and clean Markdown chunks": {
+      "main": [
+        [
+          {
+            "node": "RAG chunks ready for vector store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "n8n"
+    },
+    {
+      "name": "apify"
+    },
+    {
+      "name": "rag"
+    },
+    {
+      "name": "markdown"
+    }
+  ]
+}

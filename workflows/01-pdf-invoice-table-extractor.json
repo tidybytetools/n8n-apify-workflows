@@ -1,0 +1,240 @@
+{
+  "name": "Extract PDF invoice tables to JSON and CSV with Apify PDF Table Pull",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## PDF invoice and table extractor\n\nPulls every table out of invoice, statement or report PDFs and turns each table row into one n8n item, ready for Google Sheets, Airtable, Slack or a CSV file.\n\n### 1-minute setup\n1. In Apify, open Settings, then API & Integrations, and copy your Personal API token.\n2. In n8n, create a **Header Auth** credential named \"Apify API token (Header Auth)\". Set **Name** = Authorization and **Value** = Bearer followed by a space and your token.\n3. Open the node **Run PDF Table Pull on Apify** and pick that credential.\n4. Edit the inputs in **Set inputs**, then click **Execute workflow**.\n\nApify Actor: https://apify.com/tidybytetools/pdf-table-pull\nFree browser tool (no signup): https://tidybytetools.com/tools/pdf-table-pull/\nAll free tools: https://tidybytetools.com/tools/\n\nActor input keys used: pdfUrls, pages, strategy, ocr, mergeAcrossPages, maxPagesPerPdf\n\nYour token is never stored in this workflow. It lives only in the n8n credential.",
+        "height": 640,
+        "width": 540,
+        "color": 4
+      },
+      "id": "da50ff88-eb70-5c40-a172-cb7882035695",
+      "name": "Setup notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Outputs\n\n**Table rows as JSON**: one item per table row, with sourceUrl, table, page and rowNumber added. Connect Google Sheets, Airtable or Slack here.\n\n**CSV file of table rows**: the same rows as a CSV file (binary field \"data\").\n\nTip: send {\"pdfUrls\": [\"https://...pdf\"], \"pages\": \"1-2\"} to the webhook to use your own files.",
+        "height": 360,
+        "width": 460,
+        "color": 5
+      },
+      "id": "461c026f-7971-5450-ae71-8b84ff3eed9a",
+      "name": "Output notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a55e20ee-ab40-5a02-ac61-e6bc81e5cef0",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pdf-invoice-table-extractor",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "9a860d0a-fa10-5bf3-be85-de11f73e757f",
+      "name": "Webhook (POST JSON)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        320
+      ],
+      "webhookId": "6cd14a17-671d-5ff5-9d10-f854e4d575ac"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Default sample PDF with a table. Replace it, or POST {\"pdfUrl\": \"https://...pdf\"} to the webhook.\nconst DEFAULT_PDF = 'https://raw.githubusercontent.com/tidybytetools/benchmarks/main/corpus/pdf/tables/02-borderless-statement.pdf';\nconst out = [];\nfor (const item of $input.all()) {\n  const src = item.json || {};\n  const body = (src.body && typeof src.body === 'object') ? src.body : {};\n  let urls = body.pdfUrls || src.pdfUrls || [];\n  if (!Array.isArray(urls)) urls = [urls];\n  urls = urls.map(u => (typeof u === 'string' ? u : (u && u.url) || '')).filter(Boolean);\n  const single = body.pdfUrl || body.url || src.pdfUrl;\n  if (single) urls.push(String(single));\n  if (!urls.length) urls = [DEFAULT_PDF];\n  out.push({ json: {\n    pdfUrls: urls.map(u => ({ url: u })),\n    pages: String(body.pages || src.pages || ''),\n    strategy: 'auto',\n    ocr: 'auto',\n    mergeAcrossPages: true,\n    maxPagesPerPdf: 200\n  } });\n}\nreturn out;\n"
+      },
+      "id": "a3b43a3e-b865-54dc-9b08-9931725caa85",
+      "name": "Set inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/tidybytetools~pdf-table-pull/run-sync-get-dataset-items?timeout=300&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ pdfUrls: $json.pdfUrls, pages: $json.pages, strategy: $json.strategy, ocr: $json.ocr, mergeAcrossPages: $json.mergeAcrossPages, maxPagesPerPdf: $json.maxPagesPerPdf }) }}",
+        "options": {
+          "timeout": 310000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "191d378d-dba4-53b9-9efc-d08fbd62e6b4",
+      "name": "Run PDF Table Pull on Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify API token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Each dataset item is one table: { sourceUrl, table, page, columns, records, rowCount }.\nconst rows = [];\nfor (const item of $input.all()) {\n  const t = item.json || {};\n  if (t.error || t.type === 'error') {\n    rows.push({ json: { sourceUrl: t.sourceUrl || t.url || '', table: '', page: '', rowNumber: 0,\n      note: 'Could not read this PDF: ' + (t.error || t.root_cause || 'unknown error') } });\n    continue;\n  }\n  const records = Array.isArray(t.records) ? t.records : [];\n  if (!records.length) {\n    rows.push({ json: { sourceUrl: t.sourceUrl || '', table: t.table || '', page: t.page ?? '', rowNumber: 0,\n      note: 'No table rows found in this PDF.' } });\n    continue;\n  }\n  records.forEach((rec, i) => {\n    const row = { sourceUrl: t.sourceUrl || '', table: t.table || '', page: t.page ?? '', rowNumber: i + 1 };\n    for (const key of Object.keys(rec || {})) {\n      const safe = ['sourceUrl', 'table', 'page', 'rowNumber'].includes(key) ? 'col_' + key : key;\n      row[safe] = rec[key];\n    }\n    rows.push({ json: row });\n  });\n}\nreturn rows;\n"
+      },
+      "id": "9e93ca9c-fbb4-5309-8461-d5f9aa382ea6",
+      "name": "Flatten tables into rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f75c90f6-ee12-5919-a5c4-4951df9377ed",
+      "name": "Table rows as JSON",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toFile",
+        "fileFormat": "csv",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "pdf-table-rows.csv",
+          "headerRow": true
+        }
+      },
+      "id": "ab3999a2-ffdc-586f-8683-d73cdafecd7f",
+      "name": "CSV file of table rows",
+      "type": "n8n-nodes-base.spreadsheetFile",
+      "typeVersion": 2,
+      "position": [
+        520,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (POST JSON)": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set inputs": {
+      "main": [
+        [
+          {
+            "node": "Run PDF Table Pull on Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run PDF Table Pull on Apify": {
+      "main": [
+        [
+          {
+            "node": "Flatten tables into rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten tables into rows": {
+      "main": [
+        [
+          {
+            "node": "Table rows as JSON",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CSV file of table rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "n8n"
+    },
+    {
+      "name": "apify"
+    },
+    {
+      "name": "pdf"
+    },
+    {
+      "name": "invoices"
+    }
+  ]
+}

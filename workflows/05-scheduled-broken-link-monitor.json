@@ -1,0 +1,317 @@
+{
+  "name": "Scheduled broken link monitor with report using Apify Broken Link Checker",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Scheduled broken link monitor\n\nChecks the links on your pages (or a sitemap) on a schedule, keeps only broken links (HTTP status 400 or higher, plus links that failed to load), and builds a broken-link report you can send to Slack, email or Google Sheets.\n\n### 1-minute setup\n1. In Apify, open Settings, then API & Integrations, and copy your Personal API token.\n2. In n8n, create a **Header Auth** credential named \"Apify API token (Header Auth)\". Set **Name** = Authorization and **Value** = Bearer followed by a space and your token.\n3. Open the node **Run Broken Link Checker on Apify** and pick that credential.\n4. Edit the inputs in **Set inputs**, then click **Execute workflow**.\n\nApify Actor: https://apify.com/tidybytetools/broken-link-checker\nFree browser tool (no signup): https://tidybytetools.com/tools/link-check/\nAll free tools: https://tidybytetools.com/tools/\n\nActor input keys used: urls, sitemapUrls, pagesToScan, linkScope, includeImages, onlyProblems, maxLinks, respectRobotsTxt, perHostDelaySecs, timeoutSecs\n\nYour token is never stored in this workflow. It lives only in the n8n credential.",
+        "height": 660,
+        "width": 540,
+        "color": 4
+      },
+      "id": "e80df1de-b02c-52af-9766-40c4521b1e83",
+      "name": "Setup notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Outputs\n\n**Broken links found** (true branch): one item per broken link with url, status, error, foundOn and a report line.\n\n**No broken links** (false branch): one item saying every checked link is OK.\n\n**Broken link report**: one summary item with linksChecked, brokenCount and a ready-to-send reportText.\n\nTip: to check a sitemap instead, change Set inputs to send sitemapUrls: [\"https://example.com/sitemap.xml\"].",
+        "height": 420,
+        "width": 480,
+        "color": 5
+      },
+      "id": "361544c6-ecb3-51bd-af33-9f4507adb02c",
+      "name": "Output notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "1a869032-5bed-5eb5-9626-bf3e9db452f9",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "3d263b81-ba92-5a33-8a9f-baf7d4d39c32",
+      "name": "Every day at 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Pages whose links should be checked on every run. Edit this list.\nconst PAGES_TO_SCAN = ['https://tidybytetools.com/'];\nreturn [{ json: {\n  pagesToScan: PAGES_TO_SCAN.map(u => ({ url: u })),\n  linkScope: 'all',\n  includeImages: false,\n  onlyProblems: false,\n  maxLinks: 500,\n  respectRobotsTxt: true,\n  perHostDelaySecs: '0.5',\n  timeoutSecs: 15\n} }];\n"
+      },
+      "id": "419401d4-1a17-58d4-a378-39b34ef8ff23",
+      "name": "Set inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/tidybytetools~broken-link-checker/run-sync-get-dataset-items?timeout=300&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ pagesToScan: $json.pagesToScan, linkScope: $json.linkScope, includeImages: $json.includeImages, onlyProblems: $json.onlyProblems, maxLinks: $json.maxLinks, respectRobotsTxt: $json.respectRobotsTxt, perHostDelaySecs: $json.perHostDelaySecs, timeoutSecs: $json.timeoutSecs }) }}",
+        "options": {
+          "timeout": 310000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "027746bd-954a-5620-9775-fb4c700f9a12",
+      "name": "Run Broken Link Checker on Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify API token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Dataset item: { url, status, ok, final_url, redirects, ms, notes, error, type, pageUrl?, sitemapUrl? }\nconst items = $input.all().map(i => i.json || {});\nconst links = items.filter(l => l.type !== 'warning' && l.url);\nconst warnings = items.filter(l => l.type === 'warning');\nconst broken = links.filter(l => (typeof l.status === 'number' && l.status >= 400) || (l.status === null || l.status === undefined) && l.ok === false);\nconst out = [];\nfor (const b of broken) {\n  const foundOn = Array.isArray(b.foundOn) ? b.foundOn.join(', ') : (b.foundOn || b.pageUrl || b.sitemapUrl || '');\n  out.push({ json: { broken: true, url: b.url, status: b.status ?? null, error: b.error || '',\n    foundOn: Array.isArray(b.foundOn) ? b.foundOn.join(', ') : (b.foundOn || b.pageUrl || b.sitemapUrl || ''), finalUrl: b.final_url || '',\n    line: (b.status ?? 'no response') + ' ' + b.url + (foundOn ? ' (found on ' + foundOn + ')' : '') + (b.error ? ' - ' + b.error : ''),\n    linksChecked: links.length } });\n}\nif (!broken.length) {\n  out.push({ json: { broken: false, url: '', status: null, error: '', foundOn: '', finalUrl: '',\n    line: 'No broken links found.', linksChecked: links.length } });\n}\n// Keep warnings on every row so the IF node never splits warnings away from the result.\nconst warningLines = warnings.map(w => 'Warning: ' + (w.error || 'could not read ' + (w.sitemapUrl || w.pageUrl || 'input')));\nfor (const o of out) o.json.warnings = warningLines;\nreturn out;\n"
+      },
+      "id": "3082c2ad-e620-5e88-a505-d9db0075b635",
+      "name": "Sort checked links",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b1f26feb-67b3-5e4b-94b3-78c496075932",
+              "leftValue": "={{ $json.broken }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11051257-bbe5-54b9-bfbc-e07ecd7c5b75",
+      "name": "Any broken links?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        500,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d5f44de3-436b-5ec9-8813-01c3090281c2",
+      "name": "Broken links found",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        780,
+        120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9a2eacdd-5d42-51d4-9e9b-fa06fb8b7d3c",
+      "name": "No broken links",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        780,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst broken = rows.filter(r => r.broken);\nconst warnings = rows.length ? (rows[0].warnings || []) : [];\nconst linksChecked = rows.length ? (rows[0].linksChecked || 0) : 0;\nconst lines = ['Broken link check: ' + linksChecked + ' links checked, ' + broken.length + ' broken.'];\nfor (const b of broken.slice(0, 50)) lines.push('- ' + b.line);\nif (broken.length > 50) lines.push('... and ' + (broken.length - 50) + ' more.');\nfor (const w of warnings) lines.push('- ' + w);\nreturn [{ json: { linksChecked, brokenCount: broken.length, warningCount: warnings.length,\n  reportText: lines.join('\\n'), brokenLinks: broken.map(b => ({ url: b.url, status: b.status, foundOn: b.foundOn, error: b.error })) } }];\n"
+      },
+      "id": "03417d19-6d5a-592c-bcb5-1290b3a4f462",
+      "name": "Broken link report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day at 07:00": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set inputs": {
+      "main": [
+        [
+          {
+            "node": "Run Broken Link Checker on Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Broken Link Checker on Apify": {
+      "main": [
+        [
+          {
+            "node": "Sort checked links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort checked links": {
+      "main": [
+        [
+          {
+            "node": "Any broken links?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any broken links?": {
+      "main": [
+        [
+          {
+            "node": "Broken links found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No broken links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Broken links found": {
+      "main": [
+        [
+          {
+            "node": "Broken link report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No broken links": {
+      "main": [
+        [
+          {
+            "node": "Broken link report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "n8n"
+    },
+    {
+      "name": "apify"
+    },
+    {
+      "name": "broken-links"
+    },
+    {
+      "name": "monitoring"
+    }
+  ]
+}
